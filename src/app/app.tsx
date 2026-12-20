@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { Game } from './game';
 import Minefield, { type Move } from '../components/minefield/minefield';
+import { useOnline } from '../offline';
 
 const SAVE_KEY = 'save_game';
 /** Tile footprint in px, used to fit the board to the viewport. */
@@ -67,6 +68,7 @@ const MESSAGES: Record<string, string> = {
 export function App() {
   const [game, setGame] = useState<Game>(loadGame);
   const [time, setTime] = useState<number>(() => game.time ?? 0);
+  const online = useOnline();
 
   // tick while a game is in progress
   useEffect(() => {
@@ -104,6 +106,11 @@ export function App() {
     <div className="wrapper">
       <div className="wrapper-inner">
         <h1>Minesweep</h1>
+
+        {/* kept mounted so the change is announced, and empty when online */}
+        <p className="offline" role="status">
+          {online ? '' : 'Offline · still playable'}
+        </p>
 
         <Board game={game} onMove={applyMove} />
 

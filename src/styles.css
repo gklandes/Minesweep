@@ -160,3 +160,55 @@ h1 {
   font-size: 0.875rem;
   opacity: 0.9;
 }
+
+/* Offline notice --------------------------------------------------------- */
+
+.offline {
+  /* fixed, so appearing and vanishing never moves the board */
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.4rem 0.8rem;
+  border-radius: 1em;
+  background: var(--color-darkest);
+  color: var(--color-lightest);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.8125rem;
+  box-shadow: 0 3px 5px rgb(0 0 0 / 0.32);
+  pointer-events: none;
+}
+
+/* the element stays in the page while online; there is just nothing in it */
+.offline:empty {
+  display: none;
+}
+
+.offline::before {
+  content: '';
+  height: 0.5rem;
+  width: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  /* amber rather than red: offline is the supported case, not a fault */
+  background: var(--color-lighter);
+}
+
+/*
+ * The title grows with the viewport and takes the whole width of a narrow one,
+ * leaving nothing beside it — measured, the two meet at about 760px. Below
+ * that the notice goes to the foot of the page instead, where a narrow screen
+ * is tall enough to have room.
+ */
+@media (max-width: 900px) {
+  .offline {
+    top: auto;
+    right: auto;
+    bottom: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}

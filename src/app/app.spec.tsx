@@ -12,6 +12,11 @@ function save(state: string[], time = 0, status = 'active') {
   );
 }
 
+/** jsdom reports navigator.onLine as a read-only true. */
+function setOnline(value: boolean): void {
+  Object.defineProperty(navigator, 'onLine', { value, configurable: true });
+}
+
 const HIDDEN = new Array(9).fill('H');
 /**
  * A board already in play: the bottom-right tile is uncovered, so the next
@@ -26,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   localStorage.clear();
+  setOnline(true);
 });
 
 describe('formatTime', () => {
@@ -161,6 +167,48 @@ describe('App', () => {
     });
 
     expect(screen.getByText('Time: 0:02')).toBeTruthy();
+  });
+
+  it('says nothing about the network while online', () => {
+    render(<App />);
+
+    expect(screen.queryByText(/offline/i)).toBeNull();
+    // the live region is there all the same, so the change gets announced
+    expect(document.querySelector('.offline')?.textContent).toBe('');
+  });
+
+  it('shows the notice when the network drops, and clears it on return', () => {
+    render(<App />);
+
+    act(() => {
+      setOnline(false);
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(screen.getByText(/offline · still playable/i)).toBeTruthy();
+
+    act(() => {
+      setOnline(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(screen.queryByText(/offline/i)).toBeNull();
+  });
+
+  it('shows the notice straight away when it starts up offline', () => {
+    setOnline(false);
+
+    render(<App />);
+
+    expect(screen.getByText(/offline · still playable/i)).toBeTruthy();
+  });
+
+  it('stays playable while offline', () => {
+    setOnline(false);
+    save(STARTED);
+    render(<App />);
+
+    fireEvent.click(screen.getByLabelText('row 1, column 1'));
+
+    expect(screen.getByLabelText('row 1, column 1').textContent).toBe('1');
   });
 
   it('never loses on the first click of a fresh board', () => {
