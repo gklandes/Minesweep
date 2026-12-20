@@ -1,0 +1,175 @@
+export type GameStatus = 'init' | 'active' | 'won' | 'lost';
+
+export interface GameData {
+  rows: number;
+  cols: number;
+  status?: GameStatus;
+  field?: string[];
+  state?: string[];
+  time?: number | null;
+}
+
+/** Share of tiles that get a mine. */
+const MINE_DENSITY = 0.1;
+
+/**
+ * Board model and rules for Minesweep.
+ *
+ * Tiles are single-character strings, the same encoding the original Angular
+ * implementation used:
+ *   field  'B' for a mine, otherwise the adjacent-mine count as a digit
+ *   state  'H' hidden, 'F' flagged, otherwise the revealed field value
+ */
+export class Game {
+  rows = 8;
+  cols = 8;
+  status: GameStatus = 'init';
+  field: string[] = [];
+  state: string[] = [];
+  time: number | null = null;
+
+  constructor(data?: GameData) {
+    if (data) {
+      Object.assign(this, data);
+    }
+    if (this.field.length !== this.rows * this.cols) {
+      this.initField();
+    }
+  }
+
+  initField(): void {
+    this.field = new Array(this.rows * this.cols);
+    this.state = new Array(this.field.length).fill('H');
+
+    // lay the mines
+    for (let i = 0; i < this.field.length; i++) {
+      this.field[i] = Math.random() < MINE_DENSITY ? 'B' : '';
+    }
+
+    // calculate adjacent mines
+    for (let i = 0; i < this.field.length; i++) {
+      if (this.field[i] === 'B') {
+        continue;
+      }
+      const mines = this.neighbors(i).filter((n) => this.field[n] === 'B');
+      this.field[i] = String(mines.length);
+    }
+  }
+
+  /** Uncover a tile. `fromUser` distinguishes a click from the flood-fill. */
+  dig(r: number, c: number, fromUser = false): void {
+    const i = r * this.cols + c;
+
+    // reject clicks on a flag, or anything once the game is over
+    if ((fromUser && this.state[i] === 'F') || this.status !== 'active') {
+      return;
+    }
+
+    const val = this.field[i];
+    this.state[i] = val;
+
+    if (val === 'B') {
+      this.booom();
+    } else if (this.isWin()) {
+      this.status = 'won';
+    } else if (val === '0') {
+      this.explore(i);
+    }
+  }
+
+  /** Toggle a flag between hidden and flagged. */
+  flag(r: number, c: number): void {
+    // no flags after the game
+    if (this.status !== 'active') {
+      return;
+    }
+
+    const i = r * this.cols + c;
+    const s = this.state[i];
+
+    // you can't flag an opened tile
+    if (s === 'H' || s === 'F') {
+      this.state[i] = s === 'H' ? 'F' : 'H';
+    }
+
+    if (this.isWin()) {
+      this.status = 'won';
+    }
+  }
+
+  /** A copy, so React sees a new object after a move. */
+  clone(): Game {
+    return new Game({
+      rows: this.rows,
+      cols: this.cols,
+      status: this.status,
+      field: [...this.field],
+      state: [...this.state],
+      time: this.time,
+    });
+  }
+
+  /** The tiles of row `r`, for rendering. */
+  row(r: number): string[] {
+    return this.state.slice(r * this.cols, r * this.cols + this.cols);
+  }
+
+  /**
+   * Won once every tile that is not a mine has been uncovered.
+   *
+   * The original checked only for leftover 'H' tiles, which meant flagging the
+   * whole board counted as a win. Flags are no longer progress.
+   */
+  private isWin(): boolean {
+    for (let i = 0; i < this.field.length; i++) {
+      const covered = this.state[i] === 'H' || this.state[i] === 'F';
+      if (covered && this.field[i] !== 'B') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private booom(): void {
+    for (let i = 0; i < this.field.length; i++) {
+      if (this.field[i] === 'B') {
+        this.state[i] = 'B';
+      }
+    }
+    this.status = 'lost';
+  }
+
+  /** Cascade through the blank region touching `i`. */
+  private explore(i: number): void {
+    for (const n of this.neighbors(i)) {
+      // only step into tiles that are still hidden
+      if (this.state[n] !== 'H') {
+        continue;
+      }
+      this.dig(Math.floor(n / this.cols), n % this.cols);
+    }
+  }
+
+  /** Indices of the up-to-8 tiles adjacent to `i`. */
+  private neighbors(i: number): number[] {
+    const row = Math.floor(i / this.cols);
+    const col = i % this.cols;
+    const out: number[] = [];
+
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) {
+          continue;
+        }
+        const r = row + dr;
+        const c = col + dc;
+        if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) {
+          continue;
+        }
+        out.push(r * this.cols + c);
+      }
+    }
+
+    return out;
+  }
+}

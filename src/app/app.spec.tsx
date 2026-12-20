@@ -1,15 +1,160 @@
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App, { formatTime } from './app';
 
-import App from './app';
+/** 3x3, one mine dead centre. */
+const CENTRE_MINE = ['1', '1', '1', '1', 'B', '1', '1', '1', '1'];
 
-describe('App', () => {
-  it('should render successfully', () => {
-    const { baseElement } = render(<App />);
-    expect(baseElement).toBeTruthy();
+function save(state: string[], time = 0, status = 'active') {
+  localStorage.setItem(
+    'save_game',
+    JSON.stringify({ rows: 3, cols: 3, status, field: CENTRE_MINE, state, time }),
+  );
+}
+
+const HIDDEN = new Array(9).fill('H');
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+describe('formatTime', () => {
+  it('formats a duration as minutes and seconds', () => {
+    expect(formatTime(0)).toBe('0:00');
+    expect(formatTime(5000)).toBe('0:05');
+    expect(formatTime(65000)).toBe('1:05');
+    expect(formatTime(600000)).toBe('10:00');
   });
 
-  it('should have a greeting as the title', () => {
-    const { getByText } = render(<App />);
-    expect(getByText(/Welcome minesweep/i)).toBeTruthy();
+  it('rounds down to the second', () => {
+    expect(formatTime(1999)).toBe('0:01');
+  });
+});
+
+describe('App', () => {
+  it('renders the title and a board', () => {
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Minesweep' })).toBeTruthy();
+    expect(screen.getAllByLabelText(/row \d+, column \d+/).length).toBeGreaterThan(0);
+  });
+
+  it('restores a saved board', () => {
+    save(['1', 'H', 'H', 'H', 'H', 'H', 'H', 'H', 'H'], 7000);
+
+    render(<App />);
+
+    expect(screen.getAllByLabelText(/row \d+, column \d+/)).toHaveLength(9);
+    expect(screen.getByLabelText('row 1, column 1').textContent).toBe('1');
+    expect(screen.getByText('Time: 0:07')).toBeTruthy();
+  });
+
+  it('deals a new board when the save is unreadable', () => {
+    localStorage.setItem('save_game', 'not json');
+
+    render(<App />);
+
+    expect(screen.getAllByLabelText(/row \d+, column \d+/).length).toBeGreaterThan(0);
+  });
+
+  it('saves the board as it is played', () => {
+    save(HIDDEN);
+    render(<App />);
+
+    fireEvent.click(screen.getByLabelText('row 1, column 1'));
+
+    const saved = JSON.parse(localStorage.getItem('save_game') ?? 'null');
+    expect(saved.state[0]).toBe('1');
+  });
+
+  it('reports a loss', () => {
+    save(HIDDEN);
+    render(<App />);
+
+    fireEvent.click(screen.getByLabelText('row 2, column 2'));
+
+    expect(screen.getByText('Boom.')).toBeTruthy();
+  });
+
+  it('reports a win', () => {
+    save(HIDDEN);
+    render(<App />);
+
+    for (const label of [
+      'row 1, column 1',
+      'row 1, column 2',
+      'row 1, column 3',
+      'row 2, column 1',
+      'row 2, column 3',
+      'row 3, column 1',
+      'row 3, column 2',
+      'row 3, column 3',
+    ]) {
+      fireEvent.click(screen.getByLabelText(label));
+    }
+
+    expect(screen.getByText('Swept it.')).toBeTruthy();
+  });
+
+  it('covers the board again on reset', () => {
+    save(HIDDEN);
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('row 1, column 1'));
+    expect(screen.getByLabelText('row 1, column 1').className).toContain('down');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+
+    const tiles = screen.getAllByLabelText(/row \d+, column \d+/);
+    expect(tiles.every((t) => t.className.includes('up'))).toBe(true);
+  });
+
+  it('applies every move when several land in one batch', () => {
+    save(HIDDEN);
+    render(<App />);
+    const tiles = screen.getAllByLabelText(/row \d+, column \d+/);
+
+    act(() => {
+      for (const tile of tiles.slice(0, 3)) {
+        fireEvent.contextMenu(tile);
+      }
+    });
+
+    const saved = JSON.parse(localStorage.getItem('save_game') ?? 'null');
+    expect(saved.state.slice(0, 3)).toEqual(['F', 'F', 'F']);
+  });
+
+  it('counts the clock up while the game is active', () => {
+    vi.useFakeTimers();
+    save(HIDDEN);
+    render(<App />);
+
+    expect(screen.getByText('Time: 0:00')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+
+    expect(screen.getByText('Time: 0:03')).toBeTruthy();
+  });
+
+  it('stops the clock once the game is over', () => {
+    vi.useFakeTimers();
+    save(HIDDEN);
+    render(<App />);
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    fireEvent.click(screen.getByLabelText('row 2, column 2'));
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(screen.getByText('Time: 0:02')).toBeTruthy();
   });
 });
