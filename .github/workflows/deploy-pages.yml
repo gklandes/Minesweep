@@ -26,7 +26,12 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      # npm ci cannot be used here: the lockfile, resolved on macOS, omits the
+      # wasm32-wasi optional packages that npm wants on Linux, and a full
+      # regeneration strips the platform entries instead of adding them.
+      - run: npm install --no-audit --no-fund
+
+      - run: npx nx test minesweep
 
       - run: npx nx build minesweep
 
