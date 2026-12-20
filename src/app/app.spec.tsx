@@ -13,6 +13,11 @@ function save(state: string[], time = 0, status = 'active') {
 }
 
 const HIDDEN = new Array(9).fill('H');
+/**
+ * A board already in play: the bottom-right tile is uncovered, so the next
+ * click is not the protected opening dig and the mine stays dead centre.
+ */
+const STARTED = ['H', 'H', 'H', 'H', 'H', 'H', 'H', 'H', '1'];
 
 beforeEach(() => {
   localStorage.clear();
@@ -63,7 +68,7 @@ describe('App', () => {
   });
 
   it('saves the board as it is played', () => {
-    save(HIDDEN);
+    save(STARTED);
     render(<App />);
 
     fireEvent.click(screen.getByLabelText('row 1, column 1'));
@@ -73,7 +78,7 @@ describe('App', () => {
   });
 
   it('reports a loss', () => {
-    save(HIDDEN);
+    save(STARTED);
     render(<App />);
 
     fireEvent.click(screen.getByLabelText('row 2, column 2'));
@@ -82,7 +87,7 @@ describe('App', () => {
   });
 
   it('reports a win', () => {
-    save(HIDDEN);
+    save(STARTED);
     render(<App />);
 
     for (const label of [
@@ -102,7 +107,7 @@ describe('App', () => {
   });
 
   it('covers the board again on reset', () => {
-    save(HIDDEN);
+    save(STARTED);
     render(<App />);
     fireEvent.click(screen.getByLabelText('row 1, column 1'));
     expect(screen.getByLabelText('row 1, column 1').className).toContain('down');
@@ -144,7 +149,7 @@ describe('App', () => {
 
   it('stops the clock once the game is over', () => {
     vi.useFakeTimers();
-    save(HIDDEN);
+    save(STARTED);
     render(<App />);
 
     act(() => {
@@ -156,5 +161,13 @@ describe('App', () => {
     });
 
     expect(screen.getByText('Time: 0:02')).toBeTruthy();
+  });
+
+  it('never loses on the first click of a fresh board', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getAllByLabelText(/row \d+, column \d+/)[0]);
+
+    expect(screen.queryByText('Boom.')).toBeNull();
   });
 });

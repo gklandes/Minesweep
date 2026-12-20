@@ -7,9 +7,24 @@ function board(rows: number, cols: number, field: string[], state?: string[]): G
     rows,
     cols,
     status: 'active',
-    field,
-    state: state ?? new Array(rows * cols).fill('H'),
+    // copied: the fixtures are shared, and the opening dig rewrites the field
+    field: [...field],
+    state: state ? [...state] : new Array(rows * cols).fill('H'),
   });
+}
+
+/**
+ * The same board, already under way.
+ *
+ * A fully hidden board makes the next dig the opening move, and the opening
+ * move relocates mines out of the way (see "the first dig"). Tests about play
+ * after that uncover tile `opened` up front, which spends the protection and
+ * leaves `field` exactly as it was written.
+ */
+function inPlay(rows: number, cols: number, field: string[], opened: number): Game {
+  const state = new Array(rows * cols).fill('H');
+  state[opened] = field[opened];
+  return board(rows, cols, field, state);
 }
 
 /** 3x3, one mine dead centre; every other tile touches exactly one mine. */
@@ -25,6 +40,35 @@ const CORRIDOR = ['0', '0', '1', 'B', '1', '0', '0'];
 /** Every safe tile on the board. */
 function safeTiles(game: Game): number[] {
   return game.field.map((_, i) => i).filter((i) => game.field[i] !== 'B');
+}
+
+function mineCount(game: Game): number {
+  return game.field.filter((t) => t === 'B').length;
+}
+
+/** Recomputes every adjacency label independently and checks the board agrees. */
+function expectLabelsAgree(game: Game): void {
+  for (let i = 0; i < game.field.length; i++) {
+    if (game.field[i] === 'B') {
+      continue;
+    }
+
+    const row = Math.floor(i / game.cols);
+    const col = i % game.cols;
+    let expected = 0;
+
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const r = row + dr;
+        const c = col + dc;
+        if (dr === 0 && dc === 0) continue;
+        if (r < 0 || r >= game.rows || c < 0 || c >= game.cols) continue;
+        if (game.field[r * game.cols + c] === 'B') expected++;
+      }
+    }
+
+    expect(game.field[i]).toBe(String(expected));
+  }
 }
 
 afterEach(() => {
@@ -50,29 +94,7 @@ describe('Game', () => {
     });
 
     it('labels each safe tile with its adjacent mine count', () => {
-      const game = new Game({ rows: 9, cols: 9 });
-
-      for (let i = 0; i < game.field.length; i++) {
-        if (game.field[i] === 'B') {
-          continue;
-        }
-
-        const row = Math.floor(i / game.cols);
-        const col = i % game.cols;
-        let expected = 0;
-
-        for (let dr = -1; dr <= 1; dr++) {
-          for (let dc = -1; dc <= 1; dc++) {
-            const r = row + dr;
-            const c = col + dc;
-            if (dr === 0 && dc === 0) continue;
-            if (r < 0 || r >= game.rows || c < 0 || c >= game.cols) continue;
-            if (game.field[r * game.cols + c] === 'B') expected++;
-          }
-        }
-
-        expect(game.field[i]).toBe(String(expected));
-      }
+      expectLabelsAgree(new Game({ rows: 9, cols: 9 }));
     });
 
     it('does not count neighbours across a row edge', () => {
@@ -90,7 +112,7 @@ describe('Game', () => {
 
   describe('dig', () => {
     it('uncovers the tile it is given', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
 
       game.dig(0, 0, true);
 
@@ -99,7 +121,7 @@ describe('Game', () => {
     });
 
     it('ends the game and shows every mine when one is dug', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
 
       game.dig(1, 1, true);
 
@@ -108,7 +130,7 @@ describe('Game', () => {
     });
 
     it('ignores a click on a flagged tile', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.flag(0, 0);
 
       game.dig(0, 0, true);
@@ -117,7 +139,7 @@ describe('Game', () => {
     });
 
     it('ignores clicks once the game is over', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.dig(1, 1, true);
       expect(game.status).toBe('lost');
 
@@ -137,11 +159,124 @@ describe('Game', () => {
     });
 
     it('does not cascade past a numbered tile that is clicked directly', () => {
-      const game = board(1, 7, CORRIDOR);
+      const game = inPlay(1, 7, CORRIDOR, 6);
 
       game.dig(0, 2, true);
 
-      expect(game.state).toEqual(['H', 'H', '1', 'H', 'H', 'H', 'H']);
+      expect(game.state).toEqual(['H', 'H', '1', 'H', 'H', 'H', '0']);
+    });
+  });
+
+  describe('the first dig', () => {
+    it('never uncovers a mine, whatever the deal', () => {
+      for (let n = 0; n < 200; n++) {
+        const game = new Game({ rows: 9, cols: 9, status: 'active' });
+
+        game.dig(4, 4, true);
+
+        expect(game.status).not.toBe('lost');
+        expect(game.state[40]).not.toBe('B');
+      }
+    });
+
+    it('opens a region rather than a lone number', () => {
+      const game = new Game({ rows: 9, cols: 9, status: 'active' });
+
+      game.dig(4, 4, true);
+
+      // the neighbourhood is cleared too, so the clicked tile reads '0'
+      expect(game.field[40]).toBe('0');
+      expect(game.state.filter((s) => s !== 'H').length).toBeGreaterThan(1);
+      expectLabelsAgree(game);
+    });
+
+    it('moves a mine out from under the click', () => {
+      const game = board(3, 3, CENTRE_MINE);
+
+      game.dig(1, 1, true);
+
+      expect(game.status).toBe('active');
+      expect(game.field[4]).not.toBe('B');
+      expect(mineCount(game)).toBe(1);
+    });
+
+    it('clears the whole neighbourhood when the board has room', () => {
+      // 5x5 with every mine packed into the 3x3 around the centre
+      const field = new Array(25).fill('0');
+      const centre = [6, 7, 8, 11, 12, 13, 16, 17, 18];
+      for (const i of centre) {
+        field[i] = 'B';
+      }
+      const game = board(5, 5, field);
+
+      game.dig(2, 2, true);
+
+      expect(game.status).toBe('active');
+      for (const i of centre) {
+        expect(game.field[i]).not.toBe('B');
+      }
+      expect(mineCount(game)).toBe(9);
+      expectLabelsAgree(game);
+    });
+
+    it('falls back to clearing only the clicked tile on a crowded board', () => {
+      // mines everywhere but two tiles: the neighbourhood cannot be cleared,
+      // the clicked tile can
+      const field = new Array(81).fill('B');
+      field[79] = '0';
+      field[80] = '0';
+      const game = board(9, 9, field);
+
+      game.dig(4, 4, true);
+
+      expect(game.status).toBe('active');
+      expect(game.field[40]).toBe('8');
+      expect(mineCount(game)).toBe(79);
+    });
+
+    it('relabels the board after moving mines', () => {
+      const game = board(9, 9, new Array(81).fill('B'));
+      // one free tile, so only the clicked tile can be cleared
+      game.field[80] = '0';
+
+      game.dig(4, 4, true);
+
+      expectLabelsAgree(game);
+    });
+
+    it('leaves the field alone when the click is already safe', () => {
+      const game = board(1, 7, CORRIDOR);
+
+      game.dig(0, 0, true);
+
+      expect(game.field).toEqual(CORRIDOR);
+    });
+
+    it('protects only the opening dig', () => {
+      const game = board(1, 7, CORRIDOR);
+      game.dig(0, 0, true);
+
+      game.dig(0, 3, true);
+
+      expect(game.status).toBe('lost');
+    });
+
+    it('is not spent by flagging', () => {
+      const game = board(3, 3, CENTRE_MINE);
+      game.flag(0, 0);
+
+      game.dig(1, 1, true);
+
+      expect(game.status).toBe('active');
+    });
+
+    it('does not protect a board that is already in play', () => {
+      // reloading a saved game must not hand out a second safe click
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
+
+      game.dig(1, 1, true);
+
+      expect(game.status).toBe('lost');
     });
   });
 
@@ -157,7 +292,7 @@ describe('Game', () => {
     });
 
     it('leaves an uncovered tile alone', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.dig(0, 0, true);
 
       game.flag(0, 0);
@@ -166,7 +301,7 @@ describe('Game', () => {
     });
 
     it('does nothing once the game is over', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.dig(1, 1, true);
 
       game.flag(0, 0);
@@ -177,7 +312,7 @@ describe('Game', () => {
 
   describe('winning', () => {
     it('is won when every safe tile has been uncovered', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
 
       for (const i of safeTiles(game)) {
         game.dig(Math.floor(i / 3), i % 3, true);
@@ -202,7 +337,7 @@ describe('Game', () => {
     });
 
     it('is still won when the remaining mine is flagged', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.flag(1, 1);
 
       for (const i of safeTiles(game)) {
@@ -229,7 +364,7 @@ describe('Game', () => {
     });
 
     it('does not share its arrays with the original', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
 
       const copy = game.clone();
       copy.dig(0, 0, true);
@@ -241,7 +376,7 @@ describe('Game', () => {
 
   describe('row', () => {
     it('returns the tiles of one row', () => {
-      const game = board(3, 3, CENTRE_MINE);
+      const game = inPlay(3, 3, CENTRE_MINE, 8);
       game.dig(0, 0, true);
 
       expect(game.row(0)).toEqual(['1', 'H', 'H']);
@@ -251,7 +386,7 @@ describe('Game', () => {
 
   describe('restoring a saved board', () => {
     it('keeps a board whose field is intact', () => {
-      const saved = board(3, 3, CENTRE_MINE);
+      const saved = inPlay(3, 3, CENTRE_MINE, 8);
       saved.dig(0, 0, true);
 
       const restored = new Game(JSON.parse(JSON.stringify(saved)));

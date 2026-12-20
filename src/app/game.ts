@@ -46,14 +46,7 @@ export class Game {
       this.field[i] = Math.random() < MINE_DENSITY ? 'B' : '';
     }
 
-    // calculate adjacent mines
-    for (let i = 0; i < this.field.length; i++) {
-      if (this.field[i] === 'B') {
-        continue;
-      }
-      const mines = this.neighbors(i).filter((n) => this.field[n] === 'B');
-      this.field[i] = String(mines.length);
-    }
+    this.countAdjacent();
   }
 
   /** Uncover a tile. `fromUser` distinguishes a click from the flood-fill. */
@@ -63,6 +56,11 @@ export class Game {
     // reject clicks on a flag, or anything once the game is over
     if ((fromUser && this.state[i] === 'F') || this.status !== 'active') {
       return;
+    }
+
+    // the opening move can never be a mine
+    if (fromUser && !this.hasOpened()) {
+      this.ensureSafeStart(i);
     }
 
     const val = this.field[i];
@@ -147,6 +145,68 @@ export class Game {
         continue;
       }
       this.dig(Math.floor(n / this.cols), n % this.cols);
+    }
+  }
+
+  /** Has any tile been uncovered yet? Flags on their own don't count. */
+  private hasOpened(): boolean {
+    return this.state.some((s) => s !== 'H' && s !== 'F');
+  }
+
+  /**
+   * Move mines out of the way of the opening dig.
+   *
+   * The mines are laid before anyone has clicked, so the first dig would
+   * otherwise be a coin toss. Rather than re-deal until the click is safe, the
+   * mines sitting in the way are relocated to free tiles elsewhere, which keeps
+   * the mine count exactly as dealt.
+   *
+   * It clears the clicked tile *and its neighbours* where it can, so the dig
+   * opens a region instead of a lone number — the same courtesy modern
+   * Minesweeper extends. A board too crowded for that falls back to clearing
+   * only the tile that was clicked.
+   */
+  private ensureSafeStart(i: number): void {
+    for (const zone of [[i, ...this.neighbors(i)], [i]]) {
+      const inZone = new Set(zone);
+      const mines = zone.filter((t) => this.field[t] === 'B');
+
+      // already safe; nothing to do
+      if (mines.length === 0) {
+        return;
+      }
+
+      const free: number[] = [];
+      for (let t = 0; t < this.field.length; t++) {
+        if (!inZone.has(t) && this.field[t] !== 'B') {
+          free.push(t);
+        }
+      }
+
+      // nowhere to put them: try a smaller zone
+      if (free.length < mines.length) {
+        continue;
+      }
+
+      for (const mine of mines) {
+        const [pick] = free.splice(Math.floor(Math.random() * free.length), 1);
+        this.field[mine] = '';
+        this.field[pick] = 'B';
+      }
+
+      this.countAdjacent();
+      return;
+    }
+  }
+
+  /** Label every safe tile with the number of mines around it. */
+  private countAdjacent(): void {
+    for (let i = 0; i < this.field.length; i++) {
+      if (this.field[i] === 'B') {
+        continue;
+      }
+      const mines = this.neighbors(i).filter((n) => this.field[n] === 'B');
+      this.field[i] = String(mines.length);
     }
   }
 
