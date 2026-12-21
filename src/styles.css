@@ -13,7 +13,10 @@
   --color-success: #277553;
   --color-failure: #ab3939;
 
-  /* Keep this in step with TILE in app.tsx, which sizes the board. */
+  /*
+   * The tile footprint. app.tsx overwrites this to fit the board to the
+   * window, so this is only the size before it has had its say.
+   */
   --tile: 50px;
 }
 
@@ -78,6 +81,12 @@ h1 {
   font-family: inherit;
   font-size: calc(var(--tile) * 0.55);
   line-height: 1;
+
+  /* a held tile plants a flag, so none of the usual touch gestures apply */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 
   /* push effect */
   box-shadow: 0 0 6px rgb(0 0 0 / 0.32);
@@ -210,5 +219,37 @@ h1 {
     bottom: 0.75rem;
     left: 50%;
     transform: translateX(-50%);
+  }
+}
+
+/*
+ * A phone on its side has almost no height to spare, so the furniture around
+ * the board gets smaller. SHORT_SCREEN and SHORT_CHROME in app.tsx follow this
+ * breakpoint, so the board is fitted against what is actually left over.
+ */
+@media (max-height: 500px) {
+  h1 {
+    margin-bottom: 0.4rem;
+    font-size: clamp(1.5rem, 6vh, 2.5rem);
+  }
+
+  .status {
+    min-height: 1.4rem;
+    margin-top: 0.4rem;
+    font-size: 1.125rem;
+  }
+
+  .controls {
+    margin-top: 0.25rem;
+    font-size: 1.125rem;
+  }
+
+  .controls button {
+    padding: 0.3rem 1rem;
+    font-size: 1rem;
+  }
+
+  .hint {
+    margin-top: 0.5rem;
   }
 }

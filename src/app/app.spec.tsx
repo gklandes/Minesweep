@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App, { formatTime } from './app';
+import App, { formatTime, tileSize } from './app';
+import { LONG_PRESS_MS } from '../components/minefield/minefield';
 
 /** 3x3, one mine dead centre. */
 const CENTRE_MINE = ['1', '1', '1', '1', 'B', '1', '1', '1', '1'];
@@ -10,6 +11,61 @@ function save(state: string[], time = 0, status = 'active') {
     'save_game',
     JSON.stringify({ rows: 3, cols: 3, status, field: CENTRE_MINE, state, time }),
   );
+}
+
+/** Resizes the window jsdom pretends to have, and tells the page about it. */
+function resizeTo(width: number, height: number): void {
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+
+function tilePx(): string {
+  return document.documentElement.style.getPropertyValue('--tile');
+}
+
+/** A touch held on a tile for long enough to plant a flag. */
+function holdTile(label: string): void {
+  fireEvent.pointerDown(screen.getByLabelText(label), { pointerType: 'touch' });
+  act(() => {
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+  });
+  fireEvent.pointerUp(screen.getByLabelText(label));
+  fireEvent.click(screen.getByLabelText(label));
+}
+
+/**
+ * jsdom has no matchMedia at all, so the hook falls back to "mouse". This puts
+ * one in place that answers for a touchscreen, and hands back the listener so
+ * a test can say the device changed.
+ */
+function stubCoarsePointer(coarse: boolean): { change: (to: boolean) => void } {
+  let matches = coarse;
+  const listeners = new Set<() => void>();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: () => ({
+      get matches() {
+        return matches;
+      },
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    }),
+  });
+  return {
+    change: (to: boolean) => {
+      matches = to;
+      act(() => {
+        listeners.forEach((fn) => fn());
+      });
+    },
+  };
+}
+
+function clearPointerStub(): void {
+  delete (window as unknown as Record<string, unknown>).matchMedia;
 }
 
 /** jsdom reports navigator.onLine as a read-only true. */
@@ -32,6 +88,7 @@ afterEach(() => {
   vi.useRealTimers();
   localStorage.clear();
   setOnline(true);
+  clearPointerStub();
 });
 
 describe('formatTime', () => {
@@ -44,6 +101,32 @@ describe('formatTime', () => {
 
   it('rounds down to the second', () => {
     expect(formatTime(1999)).toBe('0:01');
+  });
+});
+
+describe('tileSize', () => {
+  it('uses the full tile when there is room for it', () => {
+    expect(tileSize(5, 5, 1000, 1000)).toBe(50);
+  });
+
+  it('shrinks to fit a narrow window', () => {
+    expect(tileSize(5, 12, 500, 2000)).toBe(39);
+  });
+
+  it('shrinks to fit a short window', () => {
+    expect(tileSize(10, 5, 2000, 700)).toBe(37);
+  });
+
+  it('gets more room once the furniture shrinks for a short screen', () => {
+    // 501px tall reserves the full 330 of furniture, leaving 28 a row;
+    // 500px reserves the smaller 180, which is room for a full-size tile
+    expect(tileSize(6, 6, 2000, 501)).toBe(28);
+    expect(tileSize(6, 6, 2000, 500)).toBe(50);
+  });
+
+  it('stops shrinking at a size a finger can still hit', () => {
+    // far too big for the window; the page scrolls rather than go smaller
+    expect(tileSize(24, 30, 320, 400)).toBe(28);
   });
 });
 
@@ -209,6 +292,80 @@ describe('App', () => {
     fireEvent.click(screen.getByLabelText('row 1, column 1'));
 
     expect(screen.getByLabelText('row 1, column 1').textContent).toBe('1');
+  });
+
+  it('fits the tiles to the window, and again when it changes shape', () => {
+    save(HIDDEN);
+    resizeTo(1024, 768);
+    render(<App />);
+
+    expect(tilePx()).toBe('50px');
+
+    // the same 3x3 board in a window too short for full-size tiles
+    resizeTo(1024, 320);
+
+    expect(tilePx()).toBe('46px');
+  });
+
+  it('keeps the game it is in the middle of when the window changes', () => {
+    save(['1', 'H', 'H', 'H', 'H', 'H', 'H', 'H', 'H'], 9000);
+    resizeTo(1024, 768);
+    render(<App />);
+
+    resizeTo(380, 820);
+
+    // turning a phone sideways must not reshuffle the board
+    expect(screen.getAllByLabelText(/row \d+, column \d+/)).toHaveLength(9);
+    expect(screen.getByLabelText('row 1, column 1').textContent).toBe('1');
+    expect(screen.getByText('Time: 0:09')).toBeTruthy();
+  });
+
+  it('flags by touch, with no right button to press', () => {
+    vi.useFakeTimers();
+    save(STARTED);
+    render(<App />);
+
+    holdTile('row 1, column 1');
+
+    expect(screen.getByLabelText('row 1, column 1').textContent).toContain('🚩');
+  });
+
+  it('is safe on an opening dig made by touch', () => {
+    vi.useFakeTimers();
+    render(<App />);
+
+    const tile = screen.getAllByLabelText(/row \d+, column \d+/)[0];
+    fireEvent.pointerDown(tile, { pointerType: 'touch' });
+    act(() => {
+      vi.advanceTimersByTime(80);
+    });
+    fireEvent.pointerUp(tile);
+    fireEvent.click(tile);
+
+    expect(screen.queryByText('Boom.')).toBeNull();
+  });
+
+  it('tells a mouse about right-click', () => {
+    render(<App />);
+
+    expect(screen.getByText('Click to dig · right-click to flag')).toBeTruthy();
+  });
+
+  it('tells a touchscreen to hold instead, since it has no right button', () => {
+    stubCoarsePointer(true);
+
+    render(<App />);
+
+    expect(screen.getByText('Tap to dig · hold to flag')).toBeTruthy();
+  });
+
+  it('follows a device that gains or loses its pointer', () => {
+    const pointer = stubCoarsePointer(true);
+    render(<App />);
+
+    pointer.change(false);
+
+    expect(screen.getByText('Click to dig · right-click to flag')).toBeTruthy();
   });
 
   it('never loses on the first click of a fresh board', () => {
