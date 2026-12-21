@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Minesweep">
+  <rect width="512" height="512" fill="#5c3a06" />
+  <!-- the mine. The tab gets the flag instead (icon.svg): a pennant survives
+       16px, where these spikes blur. An installed app's icon is never that
+       small, so it can keep the thing the game is named for. Scaled to sit
+       inside the maskable safe zone, so Android can crop it to a circle. -->
+  <g transform="translate(256 256) scale(0.9)">
+    <g fill="#fbddae">
+      <rect x="-20" y="-170" width="40" height="340" rx="20" />
+      <rect x="-170" y="-20" width="340" height="40" rx="20" />
+      <g transform="rotate(45)">
+        <rect x="-20" y="-150" width="40" height="300" rx="20" />
+        <rect x="-150" y="-20" width="300" height="40" rx="20" />
+      </g>
+      <circle r="130" />
+    </g>
+    <circle cx="-46" cy="-46" r="26" fill="#aa8040" />
+  </g>
+</svg>

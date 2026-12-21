@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 const root = join(import.meta.dirname, '..');
 const publicDir = join(root, 'public');
 
-describe('icon.svg', () => {
-  const source = readFileSync(join(publicDir, 'icon.svg'), 'utf8');
+/** The flag goes in the tab, the mine on an installed app's icon. */
+const SVGS = ['icon.svg', 'app-icon.svg'];
+
+describe.each(SVGS)('%s', (name) => {
+  const source = readFileSync(join(publicDir, name), 'utf8');
 
   it('is valid XML', () => {
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
@@ -76,5 +79,24 @@ describe('the page head', () => {
   it('offers both icons, so a browser can take whichever it reads', () => {
     expect(html).toContain('href="/favicon.ico"');
     expect(html).toContain('href="/icon.svg"');
+  });
+
+  it('leaves the mine to the installed app', () => {
+    expect(html).not.toContain('app-icon.svg');
+  });
+});
+
+describe('the installed app icon', () => {
+  const manifest = JSON.parse(readFileSync(join(publicDir, 'manifest.webmanifest'), 'utf8'));
+  const sources: string[] = manifest.icons.map((icon: { src: string }) => icon.src);
+
+  it('is the mine', () => {
+    expect(sources).toContain('app-icon.svg');
+  });
+
+  it('is only the mine, so an install never shows the flag instead', () => {
+    // favicon.ico is the flag too, and a launcher may prefer it at small sizes
+    expect(sources).not.toContain('icon.svg');
+    expect(sources).not.toContain('favicon.ico');
   });
 });
