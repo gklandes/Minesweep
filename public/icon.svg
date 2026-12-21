@@ -1,16 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Minesweep">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Minesweep">
   <rect width="512" height="512" fill="#5c3a06" />
-  <!-- scaled to sit inside the maskable safe zone, so Android can crop it to a circle -->
-  <g transform="translate(256 256) scale(0.9)">
-    <g fill="#fbddae">
-      <rect x="-20" y="-170" width="40" height="340" rx="20" />
-      <rect x="-170" y="-20" width="340" height="40" rx="20" />
-      <g transform="rotate(45)">
-        <rect x="-20" y="-150" width="40" height="300" rx="20" />
-        <rect x="-150" y="-20" width="300" height="40" rx="20" />
-      </g>
-      <circle r="130" />
-    </g>
-    <circle cx="-46" cy="-46" r="26" fill="#aa8040" />
+  <!-- the flag a tile gets when you mark it, scaled to fill the maskable safe
+       zone without leaving it, so Android can crop the icon to a circle -->
+  <g transform="translate(256 256) scale(1.12) translate(-238 -256)">
+    <rect x="150" y="96" width="42" height="320" rx="21" fill="#fbddae" />
+    <path d="M192 104 L378 178 L192 252 Z" fill="#e03b3b" />
   </g>
 </svg>
